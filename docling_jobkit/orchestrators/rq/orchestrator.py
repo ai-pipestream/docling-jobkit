@@ -17,6 +17,7 @@ from rq.exceptions import NoSuchJobError
 from rq.job import Job, JobStatus
 from rq.registry import StartedJobRegistry
 
+from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.base_models import DocumentStream
 from docling.datamodel.service.callbacks import CallbackSpec
 from docling.datamodel.service.chunking import BaseChunkerOptions
@@ -173,6 +174,7 @@ class RQOrchestrator(BaseOrchestrator):
         metadata: dict[str, Any] | None = None,
         targets: list[TaskTarget] | None = None,
         target_document_version: str | None = None,
+        pdf_backend_options: PdfBackendOptions | None = None,
     ) -> Task:
         resolved_targets = self._resolve_enqueue_targets(target, targets)
         self._validate_targets(resolved_targets)
@@ -209,6 +211,7 @@ class RQOrchestrator(BaseOrchestrator):
                     "task_type": task_type,
                     "sources": rq_sources,
                     "convert_options": convert_options,
+                    "pdf_backend_options": pdf_backend_options,
                     "chunking_options": chunking_options,
                     "chunking_export_options": chunking_export_options,
                     "targets": resolved_targets,

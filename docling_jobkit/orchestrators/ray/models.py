@@ -6,6 +6,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
+from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.service.callbacks import ProcessedDocsItem
 from docling.datamodel.service.options import ConvertDocumentsOptions
 from docling.datamodel.service.responses import PublicFailureInfo
@@ -302,6 +303,9 @@ class SliceConvertRequest(BaseModel):
     artifact_ref: Any = Field(description="Ray ObjectRef with shared PDF bytes")
     filename: str = Field(description="Filename for the materialized PDF")
     options: ConvertDocumentsOptions = Field(description="Parent conversion options")
+    pdf_backend_options: Optional[PdfBackendOptions] = Field(
+        default=None, description="Optional PDF backend options"
+    )
     page_range: tuple[int, int] = Field(description="Absolute child page range")
     slice_index: int = Field(description="Ascending child slice index")
 

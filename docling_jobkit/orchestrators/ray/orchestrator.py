@@ -14,6 +14,7 @@ import ray
 from ray import serve
 from ray.serve.schema import ApplicationStatus
 
+from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.base_models import DocumentStream
 from docling.datamodel.service.callbacks import CallbackSpec
 from docling.datamodel.service.chunking import BaseChunkerOptions
@@ -635,6 +636,7 @@ class RayOrchestrator(BaseOrchestrator):
         metadata: dict[str, Any] | None = None,
         targets: list[TaskTarget] | None = None,
         target_document_version: str | None = None,
+        pdf_backend_options: PdfBackendOptions | None = None,
     ) -> Task:
         """Enqueue a task for processing.
 
@@ -706,6 +708,7 @@ class RayOrchestrator(BaseOrchestrator):
                     "sources": ray_sources,
                     "targets": resolved_targets,
                     "convert_options": convert_options,
+                    "pdf_backend_options": pdf_backend_options,
                     "chunking_options": chunking_options,
                     "chunking_export_options": chunking_export_options,
                     "callbacks": callbacks or [],

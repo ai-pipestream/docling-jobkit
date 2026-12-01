@@ -15,6 +15,7 @@ from pydantic import (
     model_validator,
 )
 
+from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.base_models import DocumentStream
 from docling.datamodel.service.callbacks import CallbackSpec
 from docling.datamodel.service.options import ConvertDocumentsOptions
@@ -101,6 +102,7 @@ class Task(BaseModel):
         ),
     ] = None
     convert_options: Optional[ConvertDocumentsOptions] = None
+    pdf_backend_options: Optional[PdfBackendOptions] = None
     chunking_options: Annotated[
         Optional[ChunkingOptionType],
         Field(discriminator="chunker"),
