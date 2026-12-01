@@ -1162,7 +1162,10 @@ class DoclingProcessorConverterDeployment:
         convert_opts = task.convert_options or ConvertDocumentsOptions()
         return list(
             self.cm.convert_documents(
-                sources=convert_sources, options=convert_opts, headers=headers
+                sources=convert_sources,
+                options=convert_opts,
+                headers=headers,
+                pdf_backend_options=task.pdf_backend_options,
             )
         )
 
@@ -1176,6 +1179,7 @@ class DoclingProcessorConverterDeployment:
                     DocumentStream(name=request.filename, stream=BytesIO(payload))
                 ],
                 options=request.task.convert_options or ConvertDocumentsOptions(),
+                pdf_backend_options=request.task.pdf_backend_options,
             )
         )
 
@@ -1192,6 +1196,7 @@ class DoclingProcessorConverterDeployment:
                     sources=convert_sources,
                     options=request.task.convert_options or ConvertDocumentsOptions(),
                     headers=headers,
+                    pdf_backend_options=request.task.pdf_backend_options,
                 )
             )
 
@@ -1206,6 +1211,7 @@ class DoclingProcessorConverterDeployment:
                     DocumentStream(name=request.filename, stream=BytesIO(payload))
                 ],
                 options=options,
+                pdf_backend_options=request.pdf_backend_options,
             )
         )
         if not conv_results:
@@ -2123,6 +2129,7 @@ class DoclingProcessorCoordinatorDeployment:
                 artifact_ref=artifact_ref,
                 filename=filename,
                 options=options,
+                pdf_backend_options=task.pdf_backend_options,
                 page_range=page_slice.page_range,
                 slice_index=page_slice.slice_index,
             )

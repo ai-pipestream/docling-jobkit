@@ -4,6 +4,7 @@ import warnings
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Optional
 
+from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.service.callbacks import CallbackSpec, ProgressCallbackRequest
 from docling.datamodel.service.chunking import BaseChunkerOptions
 from docling.datamodel.service.options import ConvertDocumentsOptions
@@ -113,6 +114,7 @@ class BaseOrchestrator(ABC):
         metadata: dict[str, Any] | None = None,
         targets: list[TaskTarget] | None = None,
         target_document_version: str | None = None,
+        pdf_backend_options: PdfBackendOptions | None = None,
     ) -> Task:
         pass
 

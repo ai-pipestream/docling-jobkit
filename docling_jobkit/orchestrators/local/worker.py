@@ -86,6 +86,7 @@ class AsyncLocalWorker:
                         sources=convert_sources,
                         options=task.convert_options,
                         headers=headers,
+                        pdf_backend_options=task.pdf_backend_options,
                     )
                     exportable_documents = (
                         ExportableDocument.from_conversion_result(

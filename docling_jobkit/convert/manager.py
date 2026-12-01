@@ -18,7 +18,11 @@ from docling.backend.docling_parse_backend import (
 from docling.backend.pdf_backend import PdfDocumentBackend
 from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
 from docling.datamodel import vlm_model_specs
-from docling.datamodel.backend_options import EpubBackendOptions, HTMLBackendOptions
+from docling.datamodel.backend_options import (
+    EpubBackendOptions,
+    HTMLBackendOptions,
+    PdfBackendOptions,
+)
 from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.chart_extraction_options import ChartExtractionVlmEngineOptions
 from docling.datamodel.document import ConversionResult
@@ -523,6 +527,28 @@ def _hash_pdf_format_option(pdf_format_option: PdfFormatOption) -> bytes:
     else:
         data["pipeline_options_type"] = None
 
+    if pdf_format_option.backend_options is not None:
+        backend_opts_dict = pdf_format_option.backend_options.model_dump(
+            serialize_as_any=True, mode="json"
+        )
+        password = getattr(pdf_format_option.backend_options, "password", None)
+        if password is not None:
+            secret = (
+                password.get_secret_value()
+                if hasattr(password, "get_secret_value")
+                else str(password)
+            )
+            backend_opts_dict["password"] = hashlib.sha256(
+                secret.encode("utf-8")
+            ).hexdigest()
+        data["backend_options"] = backend_opts_dict
+        data["backend_options_type"] = (
+            f"{pdf_format_option.backend_options.__class__.__module__}."
+            f"{pdf_format_option.backend_options.__class__.__qualname__}"
+        )
+    else:
+        data["backend_options_type"] = None
+
     # Replace `pipeline_cls` with a string representation
     pipeline_cls = pdf_format_option.pipeline_cls
     data["pipeline_cls"] = (
@@ -545,6 +571,25 @@ def _hash_pdf_format_option(pdf_format_option: PdfFormatOption) -> bytes:
         serialized_data.encode(), usedforsecurity=False
     ).digest()
     return options_hash
+
+
+def _validate_pdf_backend_options(
+    pdf_backend: PdfBackend,
+    pdf_backend_options: PdfBackendOptions,
+) -> None:
+    """Reject docling-parse-only options set to non-default values on pypdfium2."""
+    if pdf_backend != PdfBackend.PYPDFIUM2:
+        return
+    if pdf_backend_options.enforce_same_font is False:
+        raise ValueError(
+            "pdf_backend_options.enforce_same_font applies only to docling-parse "
+            "backends, not pypdfium2"
+        )
+    if getattr(pdf_backend_options, "do_char_normalization", True) is False:
+        raise ValueError(
+            "pdf_backend_options.do_char_normalization applies only to docling-parse "
+            "backends, not pypdfium2"
+        )
 
 
 def _to_list_of_strings(input_value: Union[str, list[str]]) -> list[str]:
@@ -2138,6 +2183,7 @@ class DoclingConverterManager:
     def get_pdf_pipeline_opts(
         self,
         request: ConvertDocumentsOptions,
+        pdf_backend_options: Optional[PdfBackendOptions] = None,
     ) -> PdfFormatOption:
         artifacts_path: Optional[Path] = None
         if self.config.artifacts_path is not None:
@@ -2166,6 +2212,17 @@ class DoclingConverterManager:
                 "The system will download the model weights at runtime."
             )
 
+        resolved_backend_options = (
+            pdf_backend_options
+            if pdf_backend_options is not None
+            else getattr(request, "pdf_backend_options", None)
+        )
+        if resolved_backend_options is not None:
+            _validate_pdf_backend_options(
+                normalize_pdf_backend(request.pdf_backend),
+                resolved_backend_options,
+            )
+
         pipeline = self._resolve_pipeline(request)
         pipeline_options: Union[PdfPipelineOptions, VlmPipelineOptions]
         if pipeline == ProcessingPipeline.STANDARD:
@@ -2174,6 +2231,7 @@ class DoclingConverterManager:
             pdf_format_option = PdfFormatOption(
                 pipeline_options=pipeline_options,
                 backend=backend,
+                backend_options=resolved_backend_options,
             )
 
         elif pipeline == ProcessingPipeline.VLM:
@@ -2183,6 +2241,7 @@ class DoclingConverterManager:
                 pipeline_cls=VlmPipeline,
                 pipeline_options=pipeline_options,
                 backend=backend,
+                backend_options=resolved_backend_options,
             )
         else:
             raise NotImplementedError(f"The pipeline {pipeline} is not implemented.")
@@ -2194,6 +2253,7 @@ class DoclingConverterManager:
         sources: Iterable[Union[Path, str, DocumentStream]],
         options: ConvertDocumentsOptions,
         headers: Optional[dict[str, Any]] = None,
+        pdf_backend_options: Optional[PdfBackendOptions] = None,
     ) -> Iterable[ConversionResult]:
         # Everything up to and including initialize_pipeline() is converter
         # *setup*: it depends only on the request options and artifacts_path, not
@@ -2203,7 +2263,9 @@ class DoclingConverterManager:
         # owners classify it structurally instead of sniffing the error text.
         try:
             self.parse_chunking_options(options)
-            pdf_format_option = self.get_pdf_pipeline_opts(options)
+            pdf_format_option = self.get_pdf_pipeline_opts(
+                options, pdf_backend_options=pdf_backend_options
+            )
             converter = self.get_converter(pdf_format_option)
             with self._cache_lock:
                 converter.initialize_pipeline(format=InputFormat.PDF)

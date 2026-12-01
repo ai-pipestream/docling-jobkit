@@ -153,6 +153,7 @@ def _run_docling_task(
                 sources=convert_sources,
                 options=task.convert_options,
                 headers=headers,
+                pdf_backend_options=task.pdf_backend_options,
             )
 
         exportable_documents = (
