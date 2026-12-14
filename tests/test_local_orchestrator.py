@@ -1,6 +1,8 @@
 import asyncio
 import base64
 import os
+import platform
+import socket
 import sys
 import time
 from dataclasses import dataclass
@@ -151,9 +153,28 @@ async def replicated_orchestrator(artifacts_path: Path):
         print("Queue processor cancelled.")
 
 
+# CPU-only hosts run the VLM cases far slower than the 60 s default.
+# DOCLING_JOBKIT_TEST_TASK_TIMEOUT raises the default wait in seconds.
+_DEFAULT_TASK_WAIT_S = int(os.getenv("DOCLING_JOBKIT_TEST_TASK_TIMEOUT", "60"))
+
+# The MLX and LM Studio cases need Apple silicon or an OpenAI-compatible server.
+_IS_APPLE_SILICON = sys.platform == "darwin" and platform.machine() == "arm64"
+_LOCAL_VLM_API = ("localhost", 1234)
+
+
+def _local_vlm_api_listening() -> bool:
+    try:
+        with socket.create_connection(_LOCAL_VLM_API, timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
 async def _wait_task_complete(
-    orchestrator: LocalOrchestrator, task_id: str, max_wait: int = 60
+    orchestrator: LocalOrchestrator, task_id: str, max_wait: int | None = None
 ) -> bool:
+    if max_wait is None:
+        max_wait = _DEFAULT_TASK_WAIT_S
     start_time = time.monotonic()
     while True:
         task = await orchestrator.task_status(task_id=task_id)
@@ -213,6 +234,8 @@ class TestOption:
     options: ConvertDocumentsOptions
     name: str
     ci: bool
+    needs_apple_mlx: bool = False
+    needs_local_vlm_api: bool = False
 
 
 def convert_options_gen() -> Iterable[TestOption]:
@@ -253,7 +276,10 @@ def convert_options_gen() -> Iterable[TestOption]:
         ),
     )
     yield TestOption(
-        options=options, name="vlm_local_granitedocling_mlx_DEPRECATED", ci=False
+        options=options,
+        name="vlm_local_granitedocling_mlx_DEPRECATED",
+        ci=False,
+        needs_apple_mlx=True,
     )
 
     # NEW: VLM with custom MLX config (VlmConvertOptions as dict)
@@ -274,7 +300,9 @@ def convert_options_gen() -> Iterable[TestOption]:
             "batch_size": 1,
         },
     )
-    yield TestOption(options=options, name="vlm_custom_mlx_config", ci=False)
+    yield TestOption(
+        options=options, name="vlm_custom_mlx_config", ci=False, needs_apple_mlx=True
+    )
 
     # DEPRECATED: VLM with API model configuration
     options = ConvertDocumentsOptions(
@@ -287,7 +315,10 @@ def convert_options_gen() -> Iterable[TestOption]:
         ),
     )
     yield TestOption(
-        options=options, name="vlm_lmstudio_granitedocling_mlx_DEPRECATED", ci=False
+        options=options,
+        name="vlm_lmstudio_granitedocling_mlx_DEPRECATED",
+        ci=False,
+        needs_local_vlm_api=True,
     )
 
     # NEW: VLM with custom API config (VlmConvertOptions as dict)
@@ -309,7 +340,12 @@ def convert_options_gen() -> Iterable[TestOption]:
             "batch_size": 1,
         },
     )
-    yield TestOption(options=options, name="vlm_custom_api_config", ci=False)
+    yield TestOption(
+        options=options,
+        name="vlm_custom_api_config",
+        ci=False,
+        needs_local_vlm_api=True,
+    )
 
     options = ConvertDocumentsOptions(
         pipeline=ProcessingPipeline.STANDARD,
@@ -337,6 +373,10 @@ async def test_convert_url(orchestrator: LocalOrchestrator, test_option: TestOpt
 
     if os.getenv("CI") and not test_option.ci:
         pytest.skip("Skipping test in CI")
+    if test_option.needs_apple_mlx and not _IS_APPLE_SILICON:
+        pytest.skip("MLX engine runs only on Apple silicon (mlx-vlm)")
+    if test_option.needs_local_vlm_api and not _local_vlm_api_listening():
+        pytest.skip("No OpenAI-compatible VLM server on localhost:1234 (LM Studio)")
 
     sources: list[TaskSource] = []
     sources.append(HttpSource(url="https://arxiv.org/pdf/2311.18481"))
@@ -356,7 +396,9 @@ async def test_convert_url(orchestrator: LocalOrchestrator, test_option: TestOpt
             target=InBodyTarget(),
         )
 
-    await _wait_task_complete(orchestrator, task.task_id)
+    assert await _wait_task_complete(orchestrator, task.task_id), (
+        f"task did not complete within {_DEFAULT_TASK_WAIT_S}s"
+    )
     task_result = await orchestrator.task_result(task_id=task.task_id)
 
     assert task_result is not None
@@ -380,7 +422,9 @@ async def test_convert_file(orchestrator: LocalOrchestrator):
         target=InBodyTarget(),
     )
 
-    await _wait_task_complete(orchestrator, task.task_id)
+    assert await _wait_task_complete(orchestrator, task.task_id), (
+        f"task did not complete within {_DEFAULT_TASK_WAIT_S}s"
+    )
     task_result = await orchestrator.task_result(task_id=task.task_id)
 
     assert task_result is not None
