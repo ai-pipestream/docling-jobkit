@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import logging
+import threading
 import time
 import uuid
 import warnings
@@ -16,9 +17,13 @@ from ray.serve.schema import ApplicationStatus
 
 from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.base_models import DocumentStream
+from docling.datamodel.extraction import ExtractionSpec
 from docling.datamodel.service.callbacks import CallbackSpec
 from docling.datamodel.service.chunking import BaseChunkerOptions
-from docling.datamodel.service.options import ConvertDocumentsOptions
+from docling.datamodel.service.options import (
+    ConvertDocumentsOptions,
+    ExtractDocumentsOptions,
+)
 from docling.datamodel.service.requests import FileSourceRequest
 from docling.datamodel.service.tasks import TaskType
 
@@ -54,6 +59,28 @@ from docling_jobkit.orchestrators.ray.serve_deployment import (
 _log = logging.getLogger(__name__)
 
 
+# Ray driver state is process-wide, so the thread that runs ray.init() must
+# live as long as the process. With ray_address=None, ray.init() starts a local
+# head (gcs_server, raylet) whose processes Ray binds to the spawning thread
+# with prctl(PR_SET_PDEATHSIG, SIGKILL) on Linux. Shutting down a per-instance
+# executor ended that thread and SIGKILLed the head, and the driver then
+# aborted with "Failed to connect to GCS within 60 seconds".
+_RAY_ADMIN_EXECUTOR: Optional[ThreadPoolExecutor] = None
+_RAY_ADMIN_EXECUTOR_LOCK = threading.Lock()
+
+
+def _shared_ray_admin_executor() -> ThreadPoolExecutor:
+    """Return the process-wide single-thread executor for Ray admin calls."""
+    global _RAY_ADMIN_EXECUTOR
+    with _RAY_ADMIN_EXECUTOR_LOCK:
+        if _RAY_ADMIN_EXECUTOR is None:
+            _RAY_ADMIN_EXECUTOR = ThreadPoolExecutor(
+                max_workers=1,
+                thread_name_prefix="docling-ray-admin",
+            )
+        return _RAY_ADMIN_EXECUTOR
+
+
 def _validate_expandable_source_targets(
     sources: list[TaskSource],
     target: TaskTarget,
@@ -67,6 +94,11 @@ def _validate_expandable_source_targets(
         for source in sources
     )
     if not has_expandable_source:
+        return
+    if task_type == TaskType.EXTRACT:
+        # Extraction aggregates every target kind, also in-body, across its
+        # source chunks (see _process_extract_task), so it has no
+        # storage-target requirement here.
         return
 
     target_factory = get_target_connector_factory(allow_external_plugins)
@@ -166,10 +198,7 @@ class RayOrchestrator(BaseOrchestrator):
     def _get_ray_admin_executor(self) -> ThreadPoolExecutor:
         executor = self._ray_admin_executor
         if executor is None:
-            executor = ThreadPoolExecutor(
-                max_workers=1,
-                thread_name_prefix="docling-ray-admin",
-            )
+            executor = _shared_ray_admin_executor()
             self._ray_admin_executor = executor
         return executor
 
@@ -635,7 +664,10 @@ class RayOrchestrator(BaseOrchestrator):
         callbacks: list[CallbackSpec] | None = None,
         metadata: dict[str, Any] | None = None,
         targets: list[TaskTarget] | None = None,
+        extract_options: ExtractDocumentsOptions | None = None,
+        extract_spec: ExtractionSpec | None = None,
         target_document_version: str | None = None,
+        target_extraction_version: str | None = None,
         pdf_backend_options: PdfBackendOptions | None = None,
     ) -> Task:
         """Enqueue a task for processing.
@@ -652,6 +684,7 @@ class RayOrchestrator(BaseOrchestrator):
             callbacks: List of callback specifications
             metadata: Optional metadata dict (e.g., {"tenant_id": "tenant123"})
             target_document_version: DoclingDocument version to project JSON output to
+            target_extraction_version: Extraction result version that the client accepts
 
         Returns:
             Created task
@@ -710,10 +743,13 @@ class RayOrchestrator(BaseOrchestrator):
                     "convert_options": convert_options,
                     "pdf_backend_options": pdf_backend_options,
                     "chunking_options": chunking_options,
+                    "extract_options": extract_options,
+                    "extract_spec": extract_spec,
                     "chunking_export_options": chunking_export_options,
                     "callbacks": callbacks or [],
                     "metadata": metadata or {},
                     "target_document_version": target_document_version,
+                    "target_extraction_version": target_extraction_version,
                 },
                 allow_external_plugins=allow_external_plugins,
             )
@@ -758,6 +794,7 @@ class RayOrchestrator(BaseOrchestrator):
                 task_size=len(sources),
                 status=TaskStatus.PENDING,
                 target_document_version=task.target_document_version,
+                target_extraction_version=task.target_extraction_version,
             )
             await self.redis_manager.enqueue_task(tenant_id, task)
             await self.init_task_tracking(task)
@@ -987,10 +1024,9 @@ class RayOrchestrator(BaseOrchestrator):
                 pass
 
         await self.redis_manager.disconnect()
-        executor = self._ray_admin_executor
-        if executor is not None:
-            executor.shutdown(wait=False, cancel_futures=True)
-            self._ray_admin_executor = None
+        # Drop the reference only: the shared admin thread owns the process's
+        # Ray driver and any local head it started (see _shared_ray_admin_executor).
+        self._ray_admin_executor = None
         _log.info("RayOrchestrator shutdown complete")
 
     async def cleanup_shared_runtime_for_tests(self) -> None:

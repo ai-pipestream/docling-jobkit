@@ -80,6 +80,7 @@ class AsyncLocalWorker:
                         task,
                         max_file_size=cm.config.max_file_size,
                         allow_external_plugins=cm.config.allow_external_plugins,
+                        allow_server_identity_for_tasks=cm.config.allow_server_identity_for_tasks,
                     )
                     # Note: results are only an iterator->lazy evaluation
                     conv_results = cm.convert_documents(
@@ -114,6 +115,7 @@ class AsyncLocalWorker:
                             callback_invoker=callback_invoker,
                             expected_doc_count=len(convert_sources),
                             allow_external_plugins=cm.config.allow_external_plugins,
+                            allow_server_identity_for_tasks=cm.config.allow_server_identity_for_tasks,
                             chunker_manager=DocumentChunkerManager(),
                             chunking_options=chunking_options,
                         )
