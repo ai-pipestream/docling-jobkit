@@ -14,6 +14,7 @@ from rq import SimpleWorker, get_current_job
 from docling.datamodel.base_models import DocumentStream
 from docling.datamodel.service.sources import FileSource
 from docling.datamodel.service.tasks import TaskType
+from docling.datamodel.settings import settings as docling_settings
 
 from docling_jobkit.convert.chunking import (
     DocumentChunkerManager,
@@ -61,6 +62,7 @@ def _prepare_convert_sources(
     *,
     max_file_size: int | None = None,
     allow_external_plugins: bool = False,
+    allow_server_identity_for_tasks: bool = False,
     on_source_prepared: Optional[_SourcePreparedHook] = None,
 ) -> tuple[
     list[Union[str, DocumentStream]],
@@ -71,6 +73,7 @@ def _prepare_convert_sources(
         task,
         max_file_size=max_file_size,
         allow_external_plugins=allow_external_plugins,
+        allow_server_identity_for_tasks=allow_server_identity_for_tasks,
     )
     source_info: list[dict[str, str]] = []
 
@@ -136,6 +139,7 @@ def _run_docling_task(
                 task,
                 max_file_size=conversion_manager.config.max_file_size,
                 allow_external_plugins=orchestrator_config.allow_external_plugins,
+                allow_server_identity_for_tasks=orchestrator_config.allow_server_identity_for_tasks,
                 on_source_prepared=on_source_prepared,
             )
             if on_sources_prepared:
@@ -189,6 +193,7 @@ def _run_docling_task(
                         allow_external_plugins=(
                             orchestrator_config.allow_external_plugins
                         ),
+                        allow_server_identity_for_tasks=orchestrator_config.allow_server_identity_for_tasks,
                         chunker_manager=chunker_manager,
                         chunking_options=chunking_options,
                     )
@@ -258,6 +263,8 @@ class CustomRQWorker(SimpleWorker):
         **kwargs,
     ):
         self.orchestrator_config = orchestrator_config
+        # Let docling's model-backend clients include raw transport errors.
+        docling_settings.debug.error_details = orchestrator_config.debug_error_details
         self.conversion_manager = DoclingConverterManager(cm_config)
         self.scratch_dir = scratch_dir
 

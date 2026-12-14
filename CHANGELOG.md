@@ -1,3 +1,24 @@
+## [v3.11.0](https://github.com/docling-project/docling-jobkit/releases/tag/v3.11.0) - 2026-12-14
+
+### Feature
+
+* Add extraction task execution ([#249](https://github.com/docling-project/docling-jobkit/issues/249)) ([`9f29d46`](https://github.com/docling-project/docling-jobkit/commit/9f29d464158e2485592fd2eeff73b690e28549a4))
+* **manager:** ASR presets for audio and video inputs ([#286](https://github.com/docling-project/docling-jobkit/issues/286)) ([`48e641e`](https://github.com/docling-project/docling-jobkit/commit/48e641e86c1ce19da9a3424578a2964a817111c4))
+
+### Fix
+
+* Require explicit credentials in task sources and targets ([#309](https://github.com/docling-project/docling-jobkit/issues/309)) ([`d710f44`](https://github.com/docling-project/docling-jobkit/commit/d710f444160340677d0bdc109bd982716dfcbf17))
+
+## [v3.10.1](https://github.com/docling-project/docling-jobkit/releases/tag/v3.10.1) - 2026-12-10
+
+### Fix
+
+* Apply the private-address check to jobkit's own HTTP source requests ([#295](https://github.com/docling-project/docling-jobkit/issues/295)) ([`52157b8`](https://github.com/docling-project/docling-jobkit/commit/52157b8c7df8f5c3bfbf1c32ff7f496953e3ad62))
+
+### Documentation
+
+* Add AGENTS.md with guidance for AI coding agents ([#301](https://github.com/docling-project/docling-jobkit/issues/301)) ([`a4e41eb`](https://github.com/docling-project/docling-jobkit/commit/a4e41eb2187bd022db6def3ec7c545b54e264570))
+
 ## [v3.10.0](https://github.com/docling-project/docling-jobkit/releases/tag/v3.10.0) - 2026-11-23
 
 ### Feature

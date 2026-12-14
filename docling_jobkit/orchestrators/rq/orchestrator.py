@@ -19,9 +19,13 @@ from rq.registry import StartedJobRegistry
 
 from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.base_models import DocumentStream
+from docling.datamodel.extraction import ExtractionSpec
 from docling.datamodel.service.callbacks import CallbackSpec
 from docling.datamodel.service.chunking import BaseChunkerOptions
-from docling.datamodel.service.options import ConvertDocumentsOptions
+from docling.datamodel.service.options import (
+    ConvertDocumentsOptions,
+    ExtractDocumentsOptions,
+)
 from docling.datamodel.service.requests import FileSourceRequest
 from docling.datamodel.service.targets import InBodyTarget
 from docling.datamodel.service.tasks import TaskProcessingMeta, TaskType
@@ -67,6 +71,13 @@ class RQOrchestratorConfig(BaseModel):
     presigned_config: PresignedConfig | None = None
     allowed_target_kinds: Optional[set[str]] = None
     allow_external_plugins: bool = False
+    # Let task sources and targets without their own credentials use the identity of
+    # the process (default credential chain, workload identity, instance role) or
+    # credential files on the server. Any client can then act with that identity on
+    # every resource it can reach, and the client selects the endpoint. Enable this
+    # only when all clients are trusted with that access. It does not apply to
+    # presigned_config, which is operator configuration.
+    allow_server_identity_for_tasks: bool = False
 
     @model_validator(mode="after")
     def resolve_redis_gate_concurrency(self) -> "RQOrchestratorConfig":
@@ -173,9 +184,14 @@ class RQOrchestrator(BaseOrchestrator):
         callbacks: list[CallbackSpec] | None = None,
         metadata: dict[str, Any] | None = None,
         targets: list[TaskTarget] | None = None,
+        extract_options: ExtractDocumentsOptions | None = None,
+        extract_spec: ExtractionSpec | None = None,
         target_document_version: str | None = None,
+        target_extraction_version: str | None = None,
         pdf_backend_options: PdfBackendOptions | None = None,
     ) -> Task:
+        if task_type == TaskType.EXTRACT:
+            raise NotImplementedError("Extraction tasks run only on the Ray engine.")
         resolved_targets = self._resolve_enqueue_targets(target, targets)
         self._validate_targets(resolved_targets)
         async with self._redis_gate.acquire(self.config.redis_gate_wait_timeout):
@@ -213,11 +229,14 @@ class RQOrchestrator(BaseOrchestrator):
                     "convert_options": convert_options,
                     "pdf_backend_options": pdf_backend_options,
                     "chunking_options": chunking_options,
+                    "extract_options": extract_options,
+                    "extract_spec": extract_spec,
                     "chunking_export_options": chunking_export_options,
                     "targets": resolved_targets,
                     "callbacks": callbacks or [],
                     "metadata": metadata or {},
                     "target_document_version": target_document_version,
+                    "target_extraction_version": target_extraction_version,
                 },
                 allow_external_plugins=self.config.allow_external_plugins,
             )
@@ -425,6 +444,7 @@ class RQOrchestrator(BaseOrchestrator):
                 "callbacks",
                 "metadata",
                 "target_document_version",
+                "target_extraction_version",
             ):
                 if data.get(field_name) is not None:
                     task_kwargs[field_name] = data[field_name]
@@ -470,6 +490,9 @@ class RQOrchestrator(BaseOrchestrator):
                 },
                 metadata=job_task_data.get("metadata") or {},
                 target_document_version=job_task_data.get("target_document_version"),
+                target_extraction_version=job_task_data.get(
+                    "target_extraction_version"
+                ),
             )
 
             self.tasks[task_id] = temp_task
