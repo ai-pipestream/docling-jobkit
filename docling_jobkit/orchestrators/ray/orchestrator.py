@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import logging
+import threading
 import time
 import uuid
 import warnings
@@ -56,6 +57,28 @@ from docling_jobkit.orchestrators.ray.serve_deployment import (
 )
 
 _log = logging.getLogger(__name__)
+
+
+# Ray driver state is process-wide, so the thread that runs ray.init() must
+# live as long as the process. With ray_address=None, ray.init() starts a local
+# head (gcs_server, raylet) whose processes Ray binds to the spawning thread
+# with prctl(PR_SET_PDEATHSIG, SIGKILL) on Linux. Shutting down a per-instance
+# executor ended that thread and SIGKILLed the head, and the driver then
+# aborted with "Failed to connect to GCS within 60 seconds".
+_RAY_ADMIN_EXECUTOR: Optional[ThreadPoolExecutor] = None
+_RAY_ADMIN_EXECUTOR_LOCK = threading.Lock()
+
+
+def _shared_ray_admin_executor() -> ThreadPoolExecutor:
+    """Return the process-wide single-thread executor for Ray admin calls."""
+    global _RAY_ADMIN_EXECUTOR
+    with _RAY_ADMIN_EXECUTOR_LOCK:
+        if _RAY_ADMIN_EXECUTOR is None:
+            _RAY_ADMIN_EXECUTOR = ThreadPoolExecutor(
+                max_workers=1,
+                thread_name_prefix="docling-ray-admin",
+            )
+        return _RAY_ADMIN_EXECUTOR
 
 
 def _validate_expandable_source_targets(
@@ -175,10 +198,7 @@ class RayOrchestrator(BaseOrchestrator):
     def _get_ray_admin_executor(self) -> ThreadPoolExecutor:
         executor = self._ray_admin_executor
         if executor is None:
-            executor = ThreadPoolExecutor(
-                max_workers=1,
-                thread_name_prefix="docling-ray-admin",
-            )
+            executor = _shared_ray_admin_executor()
             self._ray_admin_executor = executor
         return executor
 
@@ -1004,10 +1024,9 @@ class RayOrchestrator(BaseOrchestrator):
                 pass
 
         await self.redis_manager.disconnect()
-        executor = self._ray_admin_executor
-        if executor is not None:
-            executor.shutdown(wait=False, cancel_futures=True)
-            self._ray_admin_executor = None
+        # Drop the reference only: the shared admin thread owns the process's
+        # Ray driver and any local head it started (see _shared_ray_admin_executor).
+        self._ray_admin_executor = None
         _log.info("RayOrchestrator shutdown complete")
 
     async def cleanup_shared_runtime_for_tests(self) -> None:
