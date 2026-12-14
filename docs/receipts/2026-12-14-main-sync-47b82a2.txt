@@ -1,0 +1,43 @@
+docling-jobkit fork sync receipt, 2026-12-14 (ET)
+Upstream: docling-project/docling-jobkit main 47b82a2 (v3.11.0 + pandas 3)
+Fork main before: fbc11f5
+Branch: sync/upstream-2026-12-14
+  8b18cf2 merge upstream/main (conflicts in convert/manager.py + 4 orchestrators, kept both sides;
+          get_converter_options takes pdf_backend_options)
+  fa573bc fix(ray): process-wide Ray admin executor, shutdown() drops ref only
+          (ray.init with ray_address=None binds the local head to the executor thread via
+          PR_SET_PDEATHSIG; shutting the executor down SIGKILLed gcs_server)
+          tests/test_ray_admin_executor.py: 3 tests, all fail on old code
+  18ea53b test(local): DOCLING_JOBKIT_TEST_TASK_TIMEOUT wait (600 s in runs), assert completion
+          in test_convert_url/test_convert_file, guards needs_apple_mlx / needs_local_vlm_api
+
+Host: krick-1, CPU only, HF_TOKEN unset, uv, redis:7 container, tesseract 5.5.0,
+granite-docling-258M in ~/.cache/docling/models.
+
+Base (fbc11f5) vs merged (8b18cf2) before fixes, case by case:
+  both: crash at tests/test_ray_orchestrator.py::test_orchestrator_initialization (GCS killed)
+  both FAILED test_local_orchestrator.py::test_convert_url[...]:
+    vlm_default, vlm_granitedocling_DEPRECATED, vlm_preset_default,
+    vlm_local_granitedocling_mlx_DEPRECATED, vlm_custom_mlx_config,
+    vlm_lmstudio_granitedocling_mlx_DEPRECATED, vlm_custom_api_config
+  base only: ERROR test_convert_with_callbacks
+  merged only: none
+Causes: Ray PDEATHSIG (fixed fa573bc), CPU VLM ~117 s vs 60 s wait (fixed 18ea53b),
+  model missing (provided).
+
+Final full run at 18ea53b:
+  pytest: 964 passed, 7 skipped, 0 failed, EXIT=0 (825 s)
+  prek: ruff, ruff format, ty, uv-lock all Passed
+  Ray solo: 11 passed
+  S3 tests (3 skipped in full run, need S3 at 127.0.0.1:9000): S3-compatible localstack:3.8
+    with bucket "test" seeded -> tests/test_s3_source_processor.py 11 passed
+  Effective: 967 passed, 4 skipped
+
+Platform-impossible skips (4):
+  test_convert_url[vlm_local_granitedocling_mlx_DEPRECATED], [vlm_custom_mlx_config]:
+    mlx-vlm needs Apple silicon
+  test_convert_url[vlm_lmstudio_granitedocling_mlx_DEPRECATED], [vlm_custom_api_config]:
+    need an LM Studio OpenAI-compatible server on localhost:1234 serving an MLX model id
+
+Logs (krick-1 ~/grok-work/sync-1214/): jobkit-tests-base.log, jobkit-tests-merged.log,
+  jobkit-ray-solo2.log, jobkit-vlm1.log, jobkit-tests-merged2.log, jobkit-s3.log
