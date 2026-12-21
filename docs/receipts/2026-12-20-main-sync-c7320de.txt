@@ -1,0 +1,31 @@
+docling-jobkit fork sync receipt, 2026-12-20 (ET)
+Upstream: docling-project/docling-jobkit main c7320de02de3d59e7aced0aec61e15c3236080d1 (#319: feat: run extraction tasks on the local and RQ engines)
+Fork main before: 98c29809d1c155ac7d09ed92917a778b396a729c
+Branch: sync/upstream-2026-12-20
+  5e34454 merge upstream/main (c7320de, #319); resolved 1-line conflict in
+          docling_jobkit/orchestrators/rq/worker.py (_run_conversion keeps
+          pdf_backend_options=task.pdf_backend_options on convert_documents);
+          verified local/worker.py retained pdf_backend_options=task.pdf_backend_options.
+
+Host: krick, CPU only, HF_TOKEN unset, uv, redis:7-alpine container (127.0.0.1:6379),
+docling-slim 2.159.0, docling-core 2.110.0, tesseract,
+granite-docling-258M cached in ~/.cache/docling/models.
+
+Commands:
+  uv sync --frozen --all-extras --all-groups
+  uv run --no-sync python docling_jobkit/orchestrators/rq/worker.py &
+  env -u HF_TOKEN CUDA_VISIBLE_DEVICES="" HIP_VISIBLE_DEVICES="" \
+    DOCLING_INFERENCE_COMPILE_TORCH_MODELS=0 \
+    DOCLING_JOBKIT_TEST_TASK_TIMEOUT=600 \
+    uv run --no-sync pytest --maxfail=0 -q -rA tests
+  uv run --no-sync prek run --all-files --show-diff-on-failure
+
+Results:
+  pytest: 968 passed, 7 skipped, 0 failed, EXIT=0 (652.79s)
+  prek: trim trailing whitespace, end of files, check yaml, check toml,
+        check merge conflicts, large files, ruff, ruff-format, ty, uv-lock all Passed
+
+Platform-impossible / unprovisioned skips (7):
+  tests/test_local_orchestrator.py:377 (x2): MLX engine runs only on Apple silicon (mlx-vlm)
+  tests/test_local_orchestrator.py:379 (x2): No OpenAI-compatible VLM server on localhost:1234 (LM Studio)
+  tests/test_s3_source_processor.py:63, 264, 297 (x3): MinIO is not running at 127.0.0.1:9000
